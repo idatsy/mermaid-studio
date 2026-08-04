@@ -1,0 +1,1165 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mermaid Studio — paste, render, save</title>
+<meta name="description" content="Paste Mermaid syntax — or a plain '->' step list — and get a clean, exportable diagram. Renders entirely in your browser.">
+<link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="%232a78d6"/><circle cx="10" cy="10" r="3.4" fill="white"/><circle cx="22" cy="16" r="3.4" fill="white"/><circle cx="10" cy="22" r="3.4" fill="white"/><path d="M12.8 11.4 19.2 14.6 M12.8 20.6 19.2 17.4" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>'>
+<script>
+/* Apply theme before first paint (guarded — storage may be unavailable). */
+(function () {
+  var t = null;
+  try { t = localStorage.getItem('ms-theme'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark') {
+    t = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+<style>
+/* ------------------------------------------------------------------ */
+/*  Tokens — reference dataviz palette (light / dark selected pairs)   */
+/* ------------------------------------------------------------------ */
+:root {
+  --plane:    #f9f9f7;
+  --surface:  #fcfcfb;
+  --ink:      #0b0b0b;
+  --ink-2:    #52514e;
+  --muted:    #898781;
+  --grid:     #e1e0d9;
+  --baseline: #c3c2b7;
+  --border:   rgba(11, 11, 11, 0.10);
+  --accent:   #2a78d6;
+  --accent-soft: rgba(42, 120, 214, 0.10);
+  --wash:     #f0efec;
+  --critical: #d03b3b;
+  --critical-soft: rgba(208, 59, 59, 0.07);
+  --shadow:   0 1px 2px rgba(11, 11, 11, 0.05), 0 4px 16px rgba(11, 11, 11, 0.04);
+  --r: 12px;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --plane:    #0d0d0d;
+  --surface:  #1a1a19;
+  --ink:      #ffffff;
+  --ink-2:    #c3c2b7;
+  --muted:    #898781;
+  --grid:     #2c2c2a;
+  --baseline: #383835;
+  --border:   rgba(255, 255, 255, 0.10);
+  --accent:   #3987e5;
+  --accent-soft: rgba(57, 135, 229, 0.16);
+  --wash:     #262624;
+  --critical: #e66767;
+  --critical-soft: rgba(230, 103, 103, 0.09);
+  --shadow:   0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Base                                                               */
+/* ------------------------------------------------------------------ */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--plane);
+  display: flex;
+  flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, textarea { font-family: inherit; color: inherit; }
+:is(button, select, a, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Header                                                             */
+/* ------------------------------------------------------------------ */
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand svg { display: block; }
+.brand h1 { font-size: 15px; font-weight: 700; margin: 0; letter-spacing: -0.01em; white-space: nowrap; }
+.tagline { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* ------------------------------------------------------------------ */
+/*  Controls                                                           */
+/* ------------------------------------------------------------------ */
+.btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.btn:hover { border-color: var(--baseline); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn svg { flex: none; }
+.icon-btn {
+  width: 30px; height: 30px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 8px; border: 1px solid transparent;
+  background: none; color: var(--ink-2); cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.icon-btn:hover { background: var(--wash); color: var(--ink); }
+
+select {
+  height: 30px;
+  padding: 0 24px 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="8" height="5" viewBox="0 0 8 5"><path d="M1 1l3 3 3-3" fill="none" stroke="%23898781" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+select:hover { border-color: var(--baseline); }
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--plane);
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.seg button:hover { color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(11,11,11,0.08); }
+.seg.disabled { opacity: 0.45; pointer-events: none; }
+
+/* ------------------------------------------------------------------ */
+/*  Layout                                                             */
+/* ------------------------------------------------------------------ */
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(300px, 5fr) minmax(380px, 7fr);
+  gap: 14px;
+  padding: 14px 18px;
+  min-height: 0;
+}
+.pane {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+  flex-wrap: wrap;
+}
+.pane-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.spacer { flex: 1; }
+
+/* Editor */
+textarea {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  resize: none;
+  background: var(--surface);
+  padding: 16px 18px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.7;
+  tab-size: 2;
+  caret-color: var(--accent);
+  min-height: 0;
+}
+textarea:focus { outline: none; }
+textarea::placeholder { color: var(--muted); opacity: 0.75; }
+textarea::selection { background: var(--accent-soft); }
+
+.statusbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  min-height: 34px;
+  flex-wrap: wrap;
+}
+.chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--wash);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.chip:empty { display: none; }
+.linklike {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.linklike:hover { text-decoration: underline; }
+.err {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--critical-soft);
+  border-left: 3px solid var(--critical);
+  border-radius: 4px;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.err b { color: var(--critical); font-weight: 700; }
+.err:empty { display: none; }
+
+/* Preview */
+.canvas {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 18px 18px;
+  min-height: 0;
+  position: relative;
+}
+#out { margin: auto; width: 100%; padding: 30px; }
+#out svg { display: block; margin: 0 auto; }
+.empty {
+  margin: auto;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 40px;
+  max-width: 340px;
+}
+.empty svg { opacity: 0.5; margin-bottom: 12px; }
+.empty code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--wash);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Footer */
+footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+footer a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid var(--baseline); }
+footer a:hover { color: var(--ink); }
+footer .spacer { flex: 1; }
+
+/* Toast */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translate(-50%, 14px);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 10;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 2fr) minmax(320px, 3fr); }
+  .tagline { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="var(--accent)"/>
+      <circle cx="10" cy="10" r="3.4" fill="#fff"/>
+      <circle cx="22" cy="16" r="3.4" fill="#fff"/>
+      <circle cx="10" cy="22" r="3.4" fill="#fff"/>
+      <path d="M12.8 11.4 19.2 14.6 M12.8 20.6 19.2 17.4" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <h1>Mermaid Studio</h1>
+    <span class="tagline">paste &middot; render &middot; save</span>
+  </div>
+  <div class="top-actions">
+    <label for="example" class="visually-hidden" hidden>Examples</label>
+    <select id="example" title="Load an example">
+      <option value="" selected>Examples</option>
+    </select>
+    <a class="icon-btn" href="https://mermaid.js.org/intro/syntax-reference.html" target="_blank" rel="noopener" title="Mermaid syntax reference" aria-label="Mermaid syntax reference">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+    </a>
+    <!-- TODO: point this at your GitHub repo -->
+    <a class="icon-btn" id="ghLink" href="https://github.com" target="_blank" rel="noopener" title="Source on GitHub" aria-label="Source on GitHub">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.26 5.66.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+    </a>
+    <button class="icon-btn" id="themeToggle" title="Toggle dark mode" aria-label="Toggle dark mode">
+      <svg id="iconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg id="iconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <section class="pane" aria-label="Diagram source">
+    <div class="pane-head">
+      <span class="pane-title">Input</span>
+      <div class="spacer"></div>
+      <div class="seg" id="modeSeg" role="group" aria-label="Input interpretation">
+        <button data-v="auto" aria-pressed="true">Auto</button>
+        <button data-v="mermaid" aria-pressed="false">Mermaid</button>
+        <button data-v="steps" aria-pressed="false">Steps</button>
+      </div>
+    </div>
+    <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off"
+      aria-label="Diagram source"
+      placeholder="Paste Mermaid syntax — or a plain step list:&#10;&#10;request&#10;    -> validate&#10;    -> handle&#10;    -> respond"></textarea>
+    <div class="statusbar" role="status" aria-live="polite">
+      <span class="chip" id="detectChip"></span>
+      <button class="linklike" id="copyMermaid" hidden>Copy as Mermaid</button>
+      <span class="err" id="errMsg"></span>
+    </div>
+  </section>
+
+  <section class="pane" aria-label="Diagram preview">
+    <div class="pane-head">
+      <span class="pane-title">Preview</span>
+      <div class="seg" id="dirSeg" role="group" aria-label="Flow direction" title="Direction for converted step lists">
+        <button data-v="TD" aria-pressed="true" title="Top to bottom">TD</button>
+        <button data-v="LR" aria-pressed="false" title="Left to right">LR</button>
+      </div>
+      <div class="spacer"></div>
+      <label for="scale" hidden>PNG scale</label>
+      <select id="scale" title="PNG export scale">
+        <option value="1">1&times;</option>
+        <option value="2" selected>2&times;</option>
+        <option value="3">3&times;</option>
+      </select>
+      <button class="btn primary" id="savePng" title="Save as PNG (Ctrl/Cmd+S)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Save PNG
+      </button>
+      <button class="btn" id="saveSvg" title="Save as SVG">SVG</button>
+      <button class="btn" id="share" title="Copy a link to this diagram">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Share
+      </button>
+    </div>
+    <div class="canvas" id="canvasEl">
+      <div id="out" hidden></div>
+      <div class="empty" id="emptyState">
+        <svg width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="var(--wash)"/>
+          <circle cx="10" cy="10" r="3.4" fill="var(--muted)"/>
+          <circle cx="22" cy="16" r="3.4" fill="var(--muted)"/>
+          <circle cx="10" cy="22" r="3.4" fill="var(--muted)"/>
+          <path d="M12.8 11.4 19.2 14.6 M12.8 20.6 19.2 17.4" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <div id="emptyMsg">Paste Mermaid syntax on the left — or a plain step list using <code>-&gt;</code> arrows — and the diagram appears here.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Everything renders locally in your browser — diagrams never leave this page.</span>
+  <span class="spacer"></span>
+  <span>Built on <a href="https://mermaid.js.org" target="_blank" rel="noopener">Mermaid</a> &middot; MIT licensed</span>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* =================================================================== */
+/*  Mermaid Studio — single-file app.                                  */
+/*  Colors follow the light/dark reference palette used in styles.     */
+/* =================================================================== */
+
+/* ---------- tiny utilities ---------- */
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1900);
+}
+
+/* ---------- palette (mirrors the CSS tokens) ---------- */
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const PAL = {
+  light: {
+    surface: '#fcfcfb', ink: '#0b0b0b', ink2: '#52514e', muted: '#898781',
+    baseline: '#c3c2b7', grid: '#e1e0d9',
+    nodeFill: '#e9f1fb', nodeBorder: '#6da7ec',
+    wash: '#f0efec', washBorder: '#c3c2b7',
+    cluster: '#f7f7f4', clusterBorder: '#e1e0d9',
+    note: '#fdf3d9', noteBorder: '#e3c27c',
+    cat: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'],
+  },
+  dark: {
+    surface: '#1a1a19', ink: '#ffffff', ink2: '#c3c2b7', muted: '#898781',
+    baseline: '#383835', grid: '#2c2c2a',
+    nodeFill: '#1f2c40', nodeBorder: '#3d6ea8',
+    wash: '#262624', washBorder: '#4a4a46',
+    cluster: '#20201f', clusterBorder: '#2c2c2a',
+    note: '#3a3220', noteBorder: '#8a6d1f',
+    cat: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'],
+  },
+};
+
+function themeVars(mode) {
+  const m = PAL[mode];
+  const v = {
+    background: m.surface,
+    fontFamily: SANS,
+    fontSize: '15px',
+    primaryColor: m.nodeFill,
+    primaryTextColor: m.ink,
+    primaryBorderColor: m.nodeBorder,
+    secondaryColor: m.wash,
+    secondaryBorderColor: m.washBorder,
+    secondaryTextColor: m.ink,
+    tertiaryColor: m.cluster,
+    tertiaryBorderColor: m.clusterBorder,
+    tertiaryTextColor: m.ink2,
+    lineColor: m.ink2,
+    textColor: m.ink,
+    mainBkg: m.nodeFill,
+    nodeBorder: m.nodeBorder,
+    nodeTextColor: m.ink,
+    defaultLinkColor: m.ink2,
+    titleColor: m.ink,
+    edgeLabelBackground: m.surface,
+    clusterBkg: m.cluster,
+    clusterBorder: m.clusterBorder,
+    noteBkgColor: m.note,
+    noteBorderColor: m.noteBorder,
+    noteTextColor: mode === 'light' ? '#0b0b0b' : '#f2ead0',
+    actorBkg: m.nodeFill,
+    actorBorder: m.nodeBorder,
+    actorTextColor: m.ink,
+    actorLineColor: m.baseline,
+    signalColor: m.ink2,
+    signalTextColor: m.ink,
+    labelBoxBkgColor: m.wash,
+    labelBoxBorderColor: m.washBorder,
+    labelTextColor: m.ink,
+    loopTextColor: m.ink,
+    activationBkgColor: m.wash,
+    activationBorderColor: m.muted,
+    sequenceNumberColor: mode === 'light' ? '#ffffff' : '#0b0b0b',
+    attributeBackgroundColorOdd: m.surface,
+    attributeBackgroundColorEven: m.cluster,
+    pieOuterStrokeColor: m.baseline,
+    pieStrokeColor: m.surface,
+    pieTitleTextColor: m.ink,
+    pieSectionTextColor: m.ink,
+    pieLegendTextColor: m.ink,
+    xyChart: {
+      backgroundColor: m.surface,
+      titleColor: m.ink,
+      xAxisLabelColor: m.ink2,
+      xAxisTitleColor: m.ink2,
+      xAxisTickColor: m.baseline,
+      xAxisLineColor: m.baseline,
+      yAxisLabelColor: m.ink2,
+      yAxisTitleColor: m.ink2,
+      yAxisTickColor: m.baseline,
+      yAxisLineColor: m.baseline,
+      plotColorPalette: m.cat.join(','),
+    },
+  };
+  m.cat.forEach((c, i) => { v['pie' + (i + 1)] = c; v['git' + i] = c; });
+  return v;
+}
+
+const THEME_CSS = `
+  .node rect, .node polygon, .node circle, .node ellipse, .node path { stroke-width: 1.25px; }
+  .node rect { rx: 6px; ry: 6px; }
+  .cluster rect { rx: 8px; ry: 8px; }
+  .edgePath .path, .flowchart-link { stroke-width: 1.5px; }
+  .marker { stroke-width: 1px; }
+  .nodeLabel, .edgeLabel { font-weight: 500; }
+  .edgeLabel { font-size: 13px; }
+  .cluster-label { font-weight: 600; }
+`;
+
+function mermaidConfig(mode) {
+  return {
+    startOnLoad: false,
+    securityLevel: 'strict',
+    theme: 'base',
+    themeVariables: themeVars(mode),
+    themeCSS: THEME_CSS,
+    fontFamily: SANS,
+    flowchart: { htmlLabels: false, curve: 'basis', useMaxWidth: true, nodeSpacing: 42, rankSpacing: 44 },
+    sequence: { useMaxWidth: true },
+    gantt: { useMaxWidth: true },
+    er: { useMaxWidth: true },
+    journey: { useMaxWidth: true },
+    pie: { useMaxWidth: true },
+  };
+}
+
+/* ---------- load Mermaid with CDN fallbacks ---------- */
+const MERMAID_CDNS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.12.0/mermaid.min.js',
+  'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js',
+  'https://unpkg.com/mermaid@11.12.0/dist/mermaid.min.js',
+];
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => { s.remove(); reject(new Error('failed ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+async function loadMermaid() {
+  for (const src of MERMAID_CDNS) {
+    try { await loadScript(src); if (window.mermaid) return; } catch (e) {}
+  }
+  throw new Error('Could not load the Mermaid library from any CDN.');
+}
+
+/* ---------- input classification & steps → mermaid ---------- */
+const KEYWORD_RE = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|mindmap|timeline|zenuml|sankey(?:-beta)?|xychart(?:-beta)?|block(?:-beta)?|packet(?:-beta)?|kanban|architecture(?:-beta)?|radar(?:-beta)?|treemap(?:-beta)?|info)\b/i;
+const ARROW_SPLIT_RE = /\s*(?:->|→)\s*/;   /* "->" or "→" */
+
+function preprocess(text) {
+  let t = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const lines = t.split('\n');
+  /* strip a surrounding ``` fence (```mermaid included) */
+  let first = 0;
+  while (first < lines.length && lines[first].trim() === '') first++;
+  if (first < lines.length && /^```/.test(lines[first].trim())) {
+    lines.splice(first, 1);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const s = lines[i].trim();
+      if (s === '') continue;
+      if (/^```$/.test(s)) lines.splice(i, 1);
+      break;
+    }
+  }
+  return lines.join('\n').replace(/\s+$/, '');
+}
+
+function firstMeaningfulLine(text) {
+  const lines = text.split('\n');
+  let i = 0;
+  /* skip YAML front-matter (mermaid supports it) */
+  if (lines[0] !== undefined && lines[0].trim() === '---') {
+    let j = 1;
+    while (j < lines.length && lines[j].trim() !== '---') j++;
+    if (j < lines.length) i = j + 1;
+  }
+  for (; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (s === '' || s.startsWith('%%')) continue;
+    return s;
+  }
+  return '';
+}
+
+function escLabel(s) {
+  return s
+    .replace(/#/g, '#35;')
+    .replace(/"/g, '#34;')
+    .replace(/</g, '#60;')
+    .replace(/>/g, '#62;');
+}
+function wrapLabel(s, max = 26) {
+  if (s.length <= max) return escLabel(s);
+  const words = s.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (cur && (cur + ' ' + w).length > max) { lines.push(cur); cur = w; }
+    else cur = cur ? cur + ' ' + w : w;
+  }
+  if (cur) lines.push(cur);
+  return lines.map(escLabel).join('<br/>');
+}
+
+function stepsToMermaid(text, dir) {
+  const ids = new Map();      /* normalized label -> id */
+  const defs = [];
+  const edges = [];
+  const seenEdge = new Set();
+  const idFor = (label) => {
+    const key = label.replace(/\s+/g, ' ');
+    if (!ids.has(key)) {
+      const id = 'n' + ids.size;
+      ids.set(key, id);
+      defs.push(`  ${id}("${wrapLabel(key)}")`);
+    }
+    return ids.get(key);
+  };
+  let current = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line === '') { current = null; continue; }
+    const continues = /^(?:->|→)/.test(line);
+    const segs = line.split(ARROW_SPLIT_RE).map(s => s.trim()).filter(Boolean);
+    if (segs.length === 0) continue;
+    if (!continues || current === null) current = null;
+    for (const seg of segs) {
+      const id = idFor(seg);
+      if (current !== null && current !== undefined) {
+        const prev = current;
+        const k = prev + '>' + id;
+        if (prev !== id && !seenEdge.has(k)) { seenEdge.add(k); edges.push(`  ${prev} --> ${id}`); }
+      }
+      current = id;
+    }
+  }
+  return {
+    code: `flowchart ${dir}\n${defs.join('\n')}\n${edges.join('\n')}`,
+    nodes: ids.size,
+    edges: edges.length,
+  };
+}
+
+/* kind: 'mermaid' | 'wrapped' | 'steps' | 'guess' | 'empty' */
+function classify(rawText, mode, dir) {
+  const text = preprocess(rawText);
+  if (text.trim() === '') return { kind: 'empty', code: '' };
+  if (mode === 'mermaid') return { kind: 'mermaid', code: text };
+  if (mode === 'steps') {
+    const r = stepsToMermaid(text, dir);
+    return { kind: 'steps', code: r.code, nodes: r.nodes, edges: r.edges };
+  }
+  const head = firstMeaningfulLine(text);
+  if (KEYWORD_RE.test(head)) return { kind: 'mermaid', code: text };
+  if (/-->|-\.->|==>|--x|--o|<-->/.test(text)) {
+    return { kind: 'wrapped', code: `flowchart ${dir}\n` + text };
+  }
+  if (/(?:->|→)/.test(text)) {
+    const r = stepsToMermaid(text, dir);
+    return { kind: 'steps', code: r.code, nodes: r.nodes, edges: r.edges };
+  }
+  return { kind: 'guess', code: text };
+}
+
+/* ---------- state ---------- */
+const el = {
+  src: $('src'), out: $('out'), empty: $('emptyState'), emptyMsg: $('emptyMsg'),
+  chip: $('detectChip'), err: $('errMsg'), copyBtn: $('copyMermaid'),
+  modeSeg: $('modeSeg'), dirSeg: $('dirSeg'), scale: $('scale'),
+  example: $('example'), themeToggle: $('themeToggle'),
+};
+const state = {
+  mode: store.get('ms-mode') || 'auto',
+  dir: store.get('ms-dir') || 'TD',
+  theme: document.documentElement.getAttribute('data-theme'),
+  ready: false,
+  rendering: false,
+  queued: false,
+  counter: 0,
+  lastGood: null,       /* last successfully rendered svg markup */
+  lastKind: null,
+  generated: '',        /* last generated mermaid (steps/wrapped) */
+};
+if (!['auto', 'mermaid', 'steps'].includes(state.mode)) state.mode = 'auto';
+if (!['TD', 'LR'].includes(state.dir)) state.dir = 'TD';
+const storedScale = store.get('ms-scale');
+if (['1', '2', '3'].includes(storedScale)) el.scale.value = storedScale;
+
+/* ---------- examples ---------- */
+const EXAMPLES = [
+  {
+    name: 'Request pipeline · steps',
+    code: `untrusted HTTP bytes
+    -> bounded, observable middleware
+    -> typed extractors (path/query/auth/state/body)
+    -> wire DTO
+    -> fallible conversion and validation
+    -> invariant-preserving domain command
+    -> application service
+    -> explicit response DTO / typed API error
+    -> HTTP response`,
+  },
+  {
+    name: 'Branching flow · steps',
+    code: `request
+    -> authenticate
+    -> authorized?
+
+authorized? -> load profile -> render page
+authorized? -> redirect to login`,
+  },
+  {
+    name: 'Flowchart · mermaid',
+    code: `flowchart LR
+    A[Client] -->|HTTPS| B(Load balancer)
+    B --> C{Healthy node?}
+    C -->|yes| D[App server]
+    C -->|no| E[Drain + retry]
+    E --> B
+    D --> F[(Database)]
+    subgraph Observability
+        G[Traces]
+        H[Metrics]
+    end
+    D -.-> G
+    D -.-> H`,
+  },
+  {
+    name: 'Sequence · mermaid',
+    code: `sequenceDiagram
+    autonumber
+    participant C as Client
+    participant A as API
+    participant D as Database
+    C->>A: POST /orders
+    activate A
+    A->>A: validate DTO
+    A->>D: INSERT order
+    D-->>A: order id
+    A-->>C: 201 Created
+    deactivate A
+    note over C,A: idempotency key honoured`,
+  },
+  {
+    name: 'State machine · mermaid',
+    code: `stateDiagram-v2
+    [*] --> Idle
+    Idle --> Connecting : open()
+    Connecting --> Ready : handshake ok
+    Connecting --> Backoff : timeout
+    Backoff --> Connecting : retry
+    Ready --> Draining : close()
+    Draining --> [*]`,
+  },
+  {
+    name: 'Class diagram · mermaid',
+    code: `classDiagram
+    class OrderService {
+        +place(cmd PlaceOrder) Result
+        -publish(evt DomainEvent)
+    }
+    class PlaceOrder {
+        +customerId UUID
+        +lines OrderLine[]
+    }
+    class OrderPlaced
+    OrderService ..> PlaceOrder : consumes
+    OrderService --> OrderPlaced : emits`,
+  },
+];
+for (const [i, ex] of EXAMPLES.entries()) {
+  const o = document.createElement('option');
+  o.value = String(i);
+  o.textContent = ex.name;
+  el.example.appendChild(o);
+}
+
+/* ---------- share links ---------- */
+const b64u = {
+  enc(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+  dec(str) {
+    const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  },
+};
+async function pipeThrough(bytes, stream) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+async function encodeShare() {
+  const payload = JSON.stringify({ v: 1, code: el.src.value, mode: state.mode, dir: state.dir });
+  const bytes = new TextEncoder().encode(payload);
+  if (typeof CompressionStream !== 'undefined') {
+    try { return 'z:' + b64u.enc(await pipeThrough(bytes, new CompressionStream('gzip'))); } catch (e) {}
+  }
+  return 'u:' + b64u.enc(bytes);
+}
+async function decodeShare(hash) {
+  const h = hash.replace(/^#/, '');
+  if (!/^(z|u):/.test(h)) return null;
+  try {
+    let bytes = b64u.dec(h.slice(2));
+    if (h.startsWith('z:')) bytes = await pipeThrough(bytes, new DecompressionStream('gzip'));
+    const p = JSON.parse(new TextDecoder().decode(bytes));
+    if (typeof p.code !== 'string') return null;
+    return p;
+  } catch (e) { return null; }
+}
+
+/* ---------- rendering ---------- */
+function setSeg(seg, value) {
+  for (const b of seg.querySelectorAll('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.v === value));
+  }
+}
+function describe(res) {
+  el.copyBtn.hidden = !(res.kind === 'steps' || res.kind === 'wrapped');
+  el.dirSeg.classList.toggle('disabled', res.kind === 'mermaid' || res.kind === 'guess');
+  switch (res.kind) {
+    case 'steps': return `Steps → flowchart · ${res.nodes} nodes`;
+    case 'wrapped': return 'Auto-wrapped as flowchart';
+    case 'mermaid': {
+      const head = firstMeaningfulLine(res.code).split(/[\s{]/)[0];
+      return `Mermaid · ${head}`;
+    }
+    case 'guess': return 'Unrecognized — trying as Mermaid';
+    default: return '';
+  }
+}
+
+async function render() {
+  if (!state.ready) return;
+  if (state.rendering) { state.queued = true; return; }
+  state.rendering = true;
+  try {
+    const res = classify(el.src.value, state.mode, state.dir);
+    state.lastKind = res.kind;
+    state.generated = (res.kind === 'steps' || res.kind === 'wrapped') ? res.code : '';
+    if (res.kind === 'empty') {
+      el.out.hidden = true;
+      el.out.innerHTML = '';
+      el.empty.hidden = false;
+      el.chip.textContent = '';
+      el.err.textContent = '';
+      el.copyBtn.hidden = true;
+      state.lastGood = null;
+      return;
+    }
+    const id = 'mmd-' + (++state.counter);
+    try {
+      const { svg } = await window.mermaid.render(id, res.code);
+      el.out.innerHTML = svg;
+      el.out.hidden = false;
+      el.empty.hidden = true;
+      el.err.textContent = '';
+      el.chip.textContent = describe(res);
+      state.lastGood = svg;
+    } catch (e) {
+      /* mermaid can leave stray temp nodes behind on failure */
+      document.getElementById(id)?.remove();
+      document.getElementById('d' + id)?.remove();
+      const msg = String(e?.message || e).split('\n').slice(0, 2).join(' · ').slice(0, 220);
+      el.err.innerHTML = '';
+      const b = document.createElement('b');
+      b.textContent = 'Can’t render — ';
+      el.err.appendChild(b);
+      el.err.appendChild(document.createTextNode(msg));
+      el.chip.textContent = describe(res);
+      if (state.lastGood) {
+        el.out.innerHTML = state.lastGood;   /* keep last good diagram visible */
+        el.out.hidden = false;
+        el.empty.hidden = true;
+      } else {
+        el.out.hidden = true;
+        el.empty.hidden = false;
+      }
+    }
+  } finally {
+    state.rendering = false;
+    if (state.queued) { state.queued = false; render(); }
+  }
+}
+
+let debTimer = null;
+function scheduleRender() {
+  clearTimeout(debTimer);
+  debTimer = setTimeout(render, 280);
+}
+
+/* ---------- export ---------- */
+function timestamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function exportableSvg(pad = 16) {
+  const svg = el.out.querySelector('svg');
+  if (!svg) return null;
+  const vb = svg.viewBox.baseVal;
+  const w = Math.ceil(vb.width + pad * 2);
+  const h = Math.ceil(vb.height + pad * 2);
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute('style');
+  clone.setAttribute('viewBox', `${vb.x - pad} ${vb.y - pad} ${w} ${h}`);
+  clone.setAttribute('width', w);
+  clone.setAttribute('height', h);
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('x', vb.x - pad); bg.setAttribute('y', vb.y - pad);
+  bg.setAttribute('width', w); bg.setAttribute('height', h);
+  bg.setAttribute('fill', PAL[state.theme].surface);
+  clone.insertBefore(bg, clone.firstChild);
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n' +
+    new XMLSerializer().serializeToString(clone);
+  return { xml, w, h };
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function savePng() {
+  const ex = exportableSvg();
+  if (!ex) { toast('Nothing to save yet'); return; }
+  const scale = Number(el.scale.value) || 2;
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = ex.w * scale;
+    canvas.height = ex.h * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = PAL[state.theme].surface;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.drawImage(img, 0, 0, ex.w, ex.h);
+    canvas.toBlob((b) => {
+      if (!b) { toast('PNG export failed'); return; }
+      downloadBlob(b, `diagram-${timestamp()}.png`);
+      toast(`PNG saved at ${scale}×`);
+    }, 'image/png');
+  };
+  img.onerror = () => toast('PNG export failed');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ex.xml);
+}
+function saveSvg() {
+  const ex = exportableSvg();
+  if (!ex) { toast('Nothing to save yet'); return; }
+  downloadBlob(new Blob([ex.xml], { type: 'image/svg+xml' }), `diagram-${timestamp()}.svg`);
+  toast('SVG saved');
+}
+
+/* ---------- clipboard ---------- */
+async function copyText(text, okMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMsg);
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) {}
+    ta.remove();
+    toast(ok ? okMsg : 'Copy failed — your browser blocked clipboard access');
+  }
+}
+
+/* ---------- events ---------- */
+el.src.addEventListener('input', () => {
+  store.set('ms-code', el.src.value);
+  scheduleRender();
+});
+el.src.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    const ok = document.execCommand && document.execCommand('insertText', false, '  ');
+    if (!ok) {
+      const { selectionStart: s, selectionEnd: en } = el.src;
+      el.src.setRangeText('  ', s, en, 'end');
+    }
+    el.src.dispatchEvent(new Event('input'));
+  }
+});
+el.modeSeg.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.mode = b.dataset.v;
+  store.set('ms-mode', state.mode);
+  setSeg(el.modeSeg, state.mode);
+  render();
+});
+el.dirSeg.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.dir = b.dataset.v;
+  store.set('ms-dir', state.dir);
+  setSeg(el.dirSeg, state.dir);
+  render();
+});
+el.scale.addEventListener('change', () => store.set('ms-scale', el.scale.value));
+el.example.addEventListener('change', () => {
+  const i = Number(el.example.value);
+  if (Number.isNaN(i) || !EXAMPLES[i]) return;
+  el.src.value = EXAMPLES[i].code;
+  store.set('ms-code', el.src.value);
+  el.example.value = '';
+  render();
+});
+$('savePng').addEventListener('click', savePng);
+$('saveSvg').addEventListener('click', saveSvg);
+$('share').addEventListener('click', async () => {
+  if (el.src.value.trim() === '') { toast('Nothing to share yet'); return; }
+  const hash = await encodeShare();
+  const url = location.origin + location.pathname + location.search + '#' + hash;
+  history.replaceState(null, '', '#' + hash);
+  copyText(url, 'Link copied — paste it anywhere');
+});
+el.copyBtn.addEventListener('click', () => {
+  if (state.generated) copyText(state.generated, 'Mermaid copied to clipboard');
+});
+el.themeToggle.addEventListener('click', () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  store.set('ms-theme', state.theme);
+  applyTheme();
+  if (state.ready) {
+    window.mermaid.initialize(mermaidConfig(state.theme));
+    render();
+  }
+});
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.theme);
+  $('iconMoon').style.display = state.theme === 'dark' ? 'none' : '';
+  $('iconSun').style.display = state.theme === 'dark' ? '' : 'none';
+}
+document.addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); savePng(); }
+  if (mod && e.key === 'Enter') { clearTimeout(debTimer); render(); }
+});
+window.addEventListener('hashchange', async () => {
+  const p = await decodeShare(location.hash);
+  if (p) applyShared(p);
+});
+function applyShared(p) {
+  el.src.value = p.code;
+  if (['auto', 'mermaid', 'steps'].includes(p.mode)) state.mode = p.mode;
+  if (['TD', 'LR'].includes(p.dir)) state.dir = p.dir;
+  setSeg(el.modeSeg, state.mode);
+  setSeg(el.dirSeg, state.dir);
+  render();
+}
+
+/* ---------- boot ---------- */
+applyTheme();
+setSeg(el.modeSeg, state.mode);
+setSeg(el.dirSeg, state.dir);
+(async function boot() {
+  const shared = location.hash ? await decodeShare(location.hash) : null;
+  if (shared) {
+    el.src.value = shared.code;
+    if (['auto', 'mermaid', 'steps'].includes(shared.mode)) state.mode = shared.mode;
+    if (['TD', 'LR'].includes(shared.dir)) state.dir = shared.dir;
+  } else {
+    const saved = store.get('ms-code');
+    el.src.value = (saved !== null && saved !== '') ? saved : EXAMPLES[0].code;
+  }
+  setSeg(el.modeSeg, state.mode);
+  setSeg(el.dirSeg, state.dir);
+  el.emptyMsg.textContent = 'Loading Mermaid…';
+  try {
+    await loadMermaid();
+    window.mermaid.initialize(mermaidConfig(state.theme));
+    state.ready = true;
+    el.emptyMsg.innerHTML = 'Paste Mermaid syntax on the left — or a plain step list using <code>-&gt;</code> arrows — and the diagram appears here.';
+    render();
+  } catch (e) {
+    el.emptyMsg.textContent = 'Couldn’t load the Mermaid library — check your connection and reload.';
+  }
+})();
+</script>
+</body>
+</html>
